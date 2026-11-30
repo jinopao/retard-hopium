@@ -1,44 +1,21 @@
-import fs from 'fs';
-import path from 'path';
+import crypto from 'crypto';
 import { Keypair } from '@solana/web3.js';
-import bs58 from 'bs58';
-import { encryptSecretKey, decryptSecretKey } from './crypto';
+import { ENCRYPTION_KEY } from './config';
 
-const DB_PATH = path.join(__dirname, '..', 'wallets.json');
-
-interface StoredUser {
-  telegramId: number;
-  publicKey: string;
-  encryptedSecret: string;
-  createdAt: string;
-}
-
-function loadStore(): Record<string, StoredUser> {
-  if (!fs.existsSync(DB_PATH)) return {};
-  return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
-}
-
-function saveStore(store: Record<string, StoredUser>) {
-  fs.writeFileSync(DB_PATH, JSON.stringify(store, null, 2), 'utf8');
-}
-
+/**
+ * Deterministically derives a unique, permanent 32-byte Ed25519 seed
+ * for each Telegram user using HMAC-SHA256 and the server's ENCRYPTION_KEY.
+ * Survives all Railway rebuilds and restarts without needing a database.
+ */
 export function getOrCreateUserWallet(telegramId: number): Keypair {
-  const store = loadStore();
-  const key = String(telegramId);
-
-  if (store[key]) {
-    const secretBase58 = decryptSecretKey(store[key].encryptedSecret);
-    return Keypair.fromSecretKey(bs58.decode(secretBase58));
+  if (!ENCRYPTION_KEY) {
+    throw new Error('Missing ENCRYPTION_KEY in environment variables');
   }
 
-  const keypair = Keypair.generate();
-  const secretBase58 = bs58.encode(keypair.secretKey);
-  store[key] = {
-    telegramId,
-    publicKey: keypair.publicKey.toBase58(),
-    encryptedSecret: encryptSecretKey(secretBase58),
-    createdAt: new Date().toISOString(),
-  };
-  saveStore(store);
-  return keypair;
+  const seed = crypto
+    .createHmac('sha256', Buffer.from(ENCRYPTION_KEY, 'hex'))
+    .update(`hopbot_solana_wallet_v1:${telegramId}`)
+    .digest();
+
+  return Keypair.fromSeed(new Uint8Array(seed));
 }
