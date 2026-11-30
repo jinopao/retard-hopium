@@ -262,7 +262,20 @@ bot.command('export', async (ctx) => {
 // Express Server for MultiHopper Webhooks
 const app = express();
 app.use(express.json());
+app.get('/', (_req, res) => {
+  res.status(200).json({
+    status: 'online',
+    bot: 'HopBot MultiHopper Router',
+    environment: ENV,
+  });
+});
 
+app.get('/webhooks/multihopper', (_req, res) => {
+  res.status(200).json({
+    status: 'ready',
+    message: 'MultiHopper webhook endpoint is active and awaiting POST events.',
+  });
+});
 app.post('/webhooks/multihopper', async (req, res) => {
   const event = req.body;
   const transferId = String(event?.transferId || event?.data?.id || '');
