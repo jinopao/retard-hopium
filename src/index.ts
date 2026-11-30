@@ -276,16 +276,54 @@ app.get('/webhooks/multihopper', (_req, res) => {
     message: 'MultiHopper webhook endpoint is active and awaiting POST events.',
   });
 });
+
+// ---> ONLY THIS BLOCK IS UPDATED <---
+const EVENT_LABELS: Record<string, string> = {
+  'transfer.quote_created': 'Quote Created',
+  'transfer.deposit_confirmed': 'Deposit Confirmed on-chain',
+  'transfer.processing': 'Processing (TRM Screening & Routing)',
+  'transfer.phase_changed': 'Execution Phase Updated',
+  'transfer.hop_complete': 'Intermediate Hop Completed',
+  'transfer.completed': 'Completed — Funds Arrived at Recipient',
+  'transfer.rent_reclaimed': 'Rent Reclaimed to Sender',
+  'transfer.failed': 'Failed',
+  'transfer.expired': 'Expired',
+  'transfer.refunded': 'Refunded',
+  'transfer.recoverable': 'Recoverable (Funds Locked in Step Account)',
+  'transfer.rescued': 'Rescued to Sender',
+};
+
 app.post('/webhooks/multihopper', async (req, res) => {
   const event = req.body;
-  const transferId = String(event?.transferId || event?.data?.id || '');
-  const status = event?.status || event?.data?.status || event?.type;
+  console.log('MultiHopper webhook payload:', JSON.stringify(event));
+
+  const transferId = String(
+    event?.transferId || event?.data?.transferId || event?.data?.id || event?.id || ''
+  );
+
+  const rawEvent =
+    event?.event ||
+    event?.type ||
+    event?.status ||
+    event?.data?.status ||
+    event?.data?.transfer?.status;
+
+  let displayStatus = rawEvent ? EVENT_LABELS[rawEvent] || rawEvent : '';
+
+  if (!displayStatus && transferId) {
+    try {
+      const latest = await multiHopper.getTransfer(transferId);
+      displayStatus = latest?.status || 'updated';
+    } catch {
+      displayStatus = 'updated';
+    }
+  }
 
   const telegramId = transferOwners.get(transferId);
   if (telegramId) {
     await bot.telegram.sendMessage(
       telegramId,
-      `*MultiHopper Update — Transfer #${transferId}*\nNew Status: \`${status}\``,
+      `*MultiHopper Update — Transfer #${transferId}*\n*Status:* \`${displayStatus}\``,
       { parse_mode: 'Markdown' }
     );
   }
